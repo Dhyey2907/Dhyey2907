@@ -2,6 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LIVE = "https://dhyey2907.github.io/Dhyey2907/"
 
 
 def picture(name, alt, width=None):
@@ -42,8 +43,10 @@ nl = "\n"
 </p>
 
 <p align="center">
-{picture("graph", "My recent GitHub contributions, by week", 812)}
+<a href="{LIVE}">{picture("graph", "My recent GitHub contributions, by week. Opens the interactive graph.", 812)}</a>
 </p>
+
+<p align="center"><a href="{LIVE}">Open the interactive graph</a></p>
 
 <br>
 

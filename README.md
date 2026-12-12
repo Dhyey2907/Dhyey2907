@@ -22,8 +22,10 @@
 </p>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: light)" srcset="assets/graph-light.svg"><img src="assets/graph-dark.svg" alt="My recent GitHub contributions, by week" width="812"></picture>
+<a href="https://dhyey2907.github.io/Dhyey2907/"><picture><source media="(prefers-color-scheme: light)" srcset="assets/graph-light.svg"><img src="assets/graph-dark.svg" alt="My recent GitHub contributions, by week. Opens the interactive graph." width="812"></picture></a>
 </p>
+
+<p align="center"><a href="https://dhyey2907.github.io/Dhyey2907/">Open the interactive graph</a></p>
 
 <br>
 

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhyey's GitHub contributions</title>
+<meta name="description" content="An interactive graph of my GitHub contributions, week by week.">
+<style>
+  :root {
+    color-scheme: dark light;
+    --page: #0d1117; --card: #0a0a0a; --line: #26282c; --ink: #fff; --soft: #9a9fa6; --raised: #1a1b1e;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --page: #fff; --card: #fff; --line: #d1d5da; --ink: #0a0a0a; --soft: #59636e; --raised: #f3f4f6; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+    background: var(--page); color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
+  main { width: 100%; max-width: 960px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
+  .ranges { display: flex; gap: 4px; }
+  button {
+    font: inherit; color: var(--soft); background: none; border: 1px solid transparent; border-radius: 6px;
+    padding: 5px 12px; cursor: pointer;
+  }
+  button:hover { color: var(--ink); }
+  button[aria-pressed="true"] { color: var(--ink); background: var(--raised); border-color: var(--line); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .chart { position: relative; margin-top: 16px; height: 320px; border-radius: 6px; touch-action: pan-y; cursor: crosshair; }
+  svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  svg text { fill: var(--soft); font-size: 12px; }
+  .grid { stroke: var(--line); stroke-dasharray: 2 3; }
+  .curve { fill: none; stroke: var(--ink); stroke-width: 2; }
+  .dot { fill: var(--ink); }
+  .guide { stroke: var(--soft); }
+  .marker { fill: var(--card); stroke: var(--ink); stroke-width: 2.5; }
+  .tip {
+    position: absolute; top: 0; left: 0; pointer-events: none; white-space: nowrap;
+    background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  }
+  .tip strong { display: block; font-size: 15px; font-weight: 600; }
+  .tip span { display: block; color: var(--soft); font-size: 13px; }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; margin-top: 16px; color: var(--soft); }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  [hidden] { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <header>
+      <h1 id="title">Loading contributions</h1>
+      <div class="ranges" role="group" aria-label="Time range">
+        <button type="button" data-weeks="20" aria-pressed="true">20 weeks</button>
+        <button type="button" data-weeks="53" aria-pressed="false">1 year</button>
+      </div>
+    </header>
+    <div class="chart" id="chart" tabindex="0" role="group" aria-labelledby="title" aria-describedby="help">
+      <svg id="svg" aria-hidden="true"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+    <p class="sr" id="help">Use the left and right arrow keys to move between weeks.</p>
+    <p class="sr" id="live" aria-live="polite"></p>
+  </div>
+  <footer>
+    <span id="updated"></span>
+    <a href="https://github.com/Dhyey2907">Back to my GitHub profile</a>
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const chart = $('chart'), svg = $('svg'), tip = $('tip');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const M = { left: 36, right: 10, top: 84, bottom: 28 }; // the space at the top is where the label sits
+
+let all = [], weeks = [], range = 20;
+let points = [], marker, guide;
+let active = null; // index of the week being shown
+let at = null;     // where the marker is now, sliding towards the active week
+let frame = 0;
+
+const day = (iso, options) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en', { timeZone: 'UTC', ...options });
+const short = (iso) => day(iso, { month: 'short', day: 'numeric' });
+const count = (n) => `${n.toLocaleString('en')} contribution${n === 1 ? '' : 's'}`;
+
+/** The smallest round step that covers `top` in at most four steps. */
+function niceStep(top) {
+  for (let p = 1; ; p *= 10) for (const n of [1, 2, 5]) if (n * p * 4 >= top) return n * p;
+}
+
+/** Height of the curve at x, so the marker rides the line between two weeks. */
+function curveY(x) {
+  let i = 0;
+  while (i < points.length - 2 && x > points[i + 1][0]) i++;
+  const [x0, y0] = points[i], [x1, y1] = points[i + 1], mid = (x0 + x1) / 2;
+  let lo = 0, hi = 1, t = .5;
+  for (let n = 0; n < 18; n++) {
+    t = (lo + hi) / 2;
+    const u = 1 - t;
+    if (u * u * u * x0 + 3 * u * t * mid + t * t * t * x1 < x) lo = t; else hi = t;
+  }
+  const u = 1 - t;
+  return (u * u * u + 3 * u * u * t) * y0 + (3 * u * t * t + t * t * t) * y1;
+}
+
+function draw() {
+  const W = chart.clientWidth, H = chart.clientHeight, floor = H - M.bottom;
+  const step = niceStep(Math.max(1, ...weeks.map((w) => w.total)));
+  const top = step * Math.max(1, Math.ceil(Math.max(...weeks.map((w) => w.total)) / step));
+  const x = (i) => M.left + (W - M.left - M.right) * i / (weeks.length - 1);
+  const y = (v) => floor - (floor - M.top) * v / top;
+  points = weeks.map((w, i) => [x(i), y(w.total)]);
+
+  let out = '';
+  for (let v = 0; v <= top; v += step) {
+    out += `<path class="grid" d="M${M.left} ${y(v)}H${W - M.right}"/><text x="${M.left - 10}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  let month = null, lastX = -99;
+  weeks.forEach((w, i) => {
+    const first = w.days[0][0], m = first.slice(0, 7);
+    if (m !== month && (month || +first.slice(8) <= 7) && x(i) - lastX > 34) {
+      out += `<text x="${Math.min(x(i), W - 14)}" y="${H - 6}" text-anchor="middle">${day(first, { month: 'short' })}</text>`;
+      lastX = x(i);
+    }
+    month = m;
+  });
+  let d = `M${points[0]}`;
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1], [x1, y1] = points[i], mid = (x0 + x1) / 2;
+    d += `C${mid} ${y0} ${mid} ${y1} ${x1} ${y1}`;
+  }
+  out += `<path class="guide" id="guide" hidden/><path class="curve" d="${d}"/>`;
+  const r = weeks.length > 30 && W < 600 ? 1.75 : 3;
+  weeks.forEach((w, i) => { if (w.total) out += `<circle class="dot" cx="${points[i][0]}" cy="${points[i][1]}" r="${r}"/>`; });
+  svg.innerHTML = out + '<circle class="marker" id="marker" r="6" hidden/>';
+  marker = $('marker'); guide = $('guide');
+  if (active !== null) { at = points[active][0]; place(); }
+}
+
+function place() {
+  const y = curveY(at);
+  marker.setAttribute('cx', at); marker.setAttribute('cy', y);
+  guide.setAttribute('d', `M${at} ${M.top - 12}V${chart.clientHeight - M.bottom}`);
+  marker.removeAttribute('hidden'); guide.removeAttribute('hidden');
+  const half = tip.offsetWidth / 2;
+  tip.style.transform = `translateX(${Math.max(0, Math.min(chart.clientWidth - half * 2, at - half))}px)`;
+}
+
+function slide() {
+  const goal = points[active][0];
+  at += (goal - at) * .28;
+  if (Math.abs(goal - at) < .3) at = goal;
+  place();
+  frame = at === goal ? 0 : requestAnimationFrame(slide);
+}
+
+function show(i, speak) {
+  if (i === active) return;
+  const fresh = active === null, w = weeks[active = i];
+  const best = w.days.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const current = w.days.length < 7 && i === weeks.length - 1;
+  const range = w.days.length > 1 ? `${short(w.days[0][0])} to ${short(w.days.at(-1)[0])}` : short(w.days[0][0]);
+  const dates = current ? `This week so far (${range})` : range;
+  const busiest = w.total ? `Busiest day: ${day(best[0], { weekday: 'long' })}, ${best[1]}` : current ? 'Nothing yet' : 'No activity that week';
+  tip.innerHTML = `<strong>${count(w.total)}</strong><span>${dates}</span><span>${busiest}</span>`;
+  tip.hidden = false;
+  if (speak) $('live').textContent = `${dates}: ${count(w.total)}. ${busiest}`;
+  if (fresh || calm.matches) { cancelAnimationFrame(frame); frame = 0; at = points[i][0]; place(); }
+  else if (!frame) frame = requestAnimationFrame(slide);
+}
+
+function hide() {
+  cancelAnimationFrame(frame); frame = 0; active = null;
+  tip.hidden = true;
+  marker?.setAttribute('hidden', ''); guide?.setAttribute('hidden', '');
+}
+
+function setRange(n) {
+  range = n; hide();
+  weeks = all.slice(-n);
+  const total = weeks.reduce((sum, w) => sum + w.total, 0);
+  $('title').textContent = `${count(total)} in the last ${n > 52 ? 'year' : n + ' weeks'}`;
+  document.querySelectorAll('[data-weeks]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.weeks === n));
+  draw();
+}
+
+function follow(event) {
+  if (!points.length) return;
+  const x = event.clientX - chart.getBoundingClientRect().left;
+  const gap = points[1][0] - points[0][0];
+  show(Math.max(0, Math.min(points.length - 1, Math.round((x - points[0][0]) / gap))));
+}
+
+chart.addEventListener('pointermove', follow);
+chart.addEventListener('pointerdown', follow);
+chart.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+document.addEventListener('pointerdown', (e) => { if (!chart.contains(e.target)) hide(); });
+chart.addEventListener('blur', hide);
+chart.addEventListener('keydown', (e) => {
+  if (!weeks.length) return;
+  const last = weeks.length - 1, now = active ?? last + 1;
+  const next = { ArrowLeft: now - 1, ArrowRight: active === null ? last : now + 1, Home: 0, End: last }[e.key];
+  if (e.key === 'Escape') hide();
+  if (next === undefined) return;
+  e.preventDefault();
+  show(Math.max(0, Math.min(last, next)), true);
+});
+document.querySelectorAll('[data-weeks]').forEach((b) => b.addEventListener('click', () => setRange(+b.dataset.weeks)));
+
+(window.PROFILE_DATA ? Promise.resolve(window.PROFILE_DATA) : fetch('data.json', { cache: 'no-cache' }).then((r) => {
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+})).then((data) => {
+  all = data.weeks.map((days) => ({ days, total: days.reduce((sum, d) => sum + d[1], 0) }));
+  $('updated').textContent = `Updated daily. Latest: ${short(all.at(-1).days.at(-1)[0])}`;
+  setRange(range);
+  new ResizeObserver(() => draw()).observe(chart);
+}).catch(() => { $('title').textContent = "The graph couldn't load. Refresh the page to try again."; });
+</script>
+</body>
+</html>

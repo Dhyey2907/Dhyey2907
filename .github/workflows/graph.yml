@@ -20,7 +20,7 @@ jobs:
           PROFILE_LOGIN: ${{ github.repository_owner }}
       - name: Commit if the graph changed
         run: |
-          git add assets/graph-*.svg
+          git add assets/graph-*.svg docs/data.json
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

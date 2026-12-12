@@ -1,4 +1,5 @@
-"""Draws recent contributions, one point per week. Standard library only.
+"""Draws recent contributions, one point per week, and saves the daily counts
+that the interactive page (docs/index.html) reads. Standard library only.
 
 Needs GITHUB_TOKEN. The daily workflow runs this.
 """
@@ -11,7 +12,8 @@ from pathlib import Path
 from theme import THEMES, svg
 
 LOGIN = os.environ.get("PROFILE_LOGIN", "Dhyey2907")
-ASSETS = Path(__file__).resolve().parent.parent / "assets"
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = ROOT / "assets"
 QUERY = """query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{
 weeks{contributionDays{date contributionCount}}}}}}"""
 
@@ -85,5 +87,7 @@ def draw(calendar, c):
 
 if __name__ == "__main__":
     data = fetch()
+    weeks = [[[d["date"], d["contributionCount"]] for d in w["contributionDays"]] for w in data["weeks"]]
+    (ROOT / "docs" / "data.json").write_text(json.dumps({"login": LOGIN, "weeks": weeks}), encoding="utf-8")
     for theme, colours in THEMES.items():
         (ASSETS / f"graph-{theme}.svg").write_text(draw(data, colours), encoding="utf-8")
